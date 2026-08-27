@@ -74,7 +74,17 @@ if [[ $(id -u) -ne 0 ]] ; then printf "\n${LRED} Please run as root${RESTORE}\n\
 
 # dependencies
 _task "update dependencies"
-    _cmd 'apt-get install wget sed git -y'
+    _cmd 'apt-get install wget sed git whiptail -y'
+
+# organisation security policy selection (GUI)
+_task "select organisation security policy"
+    POLICY=$(whiptail --title "Conduro — Organisation Policy" \
+        --checklist "Select the controls required by your security policy:" 15 70 3 \
+        "TOR" "Block Tor network usage" ON \
+        "USB" "Block USB mass storage devices" ON \
+        "IPV6" "Disable IPv6" ON \
+        3>&1 1>&2 2>&3) || POLICY=""
+    printf "${OVERWRITE}${LGREEN} [✓]  ${LGREEN}${TASK} (${POLICY})\n"
 
 # description
 _task "update system"
@@ -149,10 +159,27 @@ _task "configure firewall"
     else 
         _cmd 'ufw allow 22/tcp comment "ssh"'
     fi
-    _cmd 'sed -i "/ipv6=/Id" /etc/default/ufw'
-    _cmd 'echo "IPV6=no" | sudo tee -a /etc/default/ufw'
-    _cmd 'sed -i "/GRUB_CMDLINE_LINUX_DEFAULT=/Id" /etc/default/grub'
-    _cmd 'echo "GRUB_CMDLINE_LINUX_DEFAULT=\"ipv6.disable=1 quiet splash\"" | sudo tee -a /etc/default/grub'
+    if [[ $POLICY == *"IPV6"* ]]; then
+        _cmd 'sed -i "/ipv6=/Id" /etc/default/ufw'
+        _cmd 'echo "IPV6=no" | sudo tee -a /etc/default/ufw'
+        _cmd 'sed -i "/GRUB_CMDLINE_LINUX_DEFAULT=/Id" /etc/default/grub'
+        _cmd 'echo "GRUB_CMDLINE_LINUX_DEFAULT=\"ipv6.disable=1 quiet splash\"" | sudo tee -a /etc/default/grub'
+    fi
+
+# USB storage block (per organisation policy)
+if [[ $POLICY == *"USB"* ]]; then
+_task "block USB mass storage"
+    _cmd 'echo "install usb-storage /bin/false" > /etc/modprobe.d/conduro-usb-storage.conf'
+    _cmd 'rmmod usb_storage || true'
+fi
+
+# Tor block (per organisation policy)
+if [[ $POLICY == *"TOR"* ]]; then
+_task "block Tor network usage"
+    _cmd 'apt-get -y purge tor || true'
+    _cmd 'ufw deny out 9001/tcp'
+    _cmd 'ufw deny out 9030/tcp'
+fi
 
 
 # description
